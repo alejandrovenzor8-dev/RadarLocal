@@ -50,6 +50,13 @@
       "when": 1794180114131,
       "tag": "0006_public_plan_cards",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1794180114132,
+      "tag": "0007_public_plan_comparison",
+      "breakpoints": true
     }
   ]
 }

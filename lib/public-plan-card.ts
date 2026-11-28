@@ -10,6 +10,10 @@ export const publicPlanCard = z.object({
   tagline: z.string().trim().max(240),
   actionLabel: z.string().trim().max(80),
   features: z.array(z.object({ label: z.string().trim().min(1).max(240), included: z.boolean() })).max(24),
+  comparison: z.record(
+    z.string(),
+    z.union([z.boolean(), z.string().trim().min(1).max(160)]),
+  ).optional().catch(undefined),
 });
 
 export type PublicPlanCard = z.infer<typeof publicPlanCard>;

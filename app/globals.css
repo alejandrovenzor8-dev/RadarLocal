@@ -513,7 +513,15 @@ body {
 .plan-compare thead th{text-align:center}
 .plan-compare td.yes{color:#077f84;font-weight:900}
 .plan-compare td.off{color:#b3c0ca}
-.plan-compare thead th:last-child,.plan-compare td:last-child{background:#eef6fb}
+.plan-compare{margin-top:24px;padding:22px clamp(14px,2vw,26px) 36px;background:#fff;border:1px solid #d9e5eb;border-radius:18px}
+.plan-compare h3{margin:0 0 18px;font-size:1rem;font-weight:500}
+.plan-compare-scroll{overflow-x:auto}
+.plan-compare table{width:100%;min-width:680px;border-collapse:collapse}
+.plan-compare th,.plan-compare td{padding:14px;border-bottom:1px solid #d9e5eb}
+.plan-compare th{font-size:.8rem}
+.plan-compare th[scope=col]{color:#50677a}
+.plan-compare td{font-size:.95rem}
+.plan-compare .featured-column{background:#eef6fb}
 @media(max-width:1050px){.plans-page .plans{grid-template-columns:1fr}}
 /* Panel de negocio · simulador de planes para la demo */
 .plan-switch{display:inline-flex;align-items:center;gap:4px;background:#fff;border:1px solid #dce6eb;border-radius:99px;padding:4px;margin-bottom:18px;box-shadow:0 6px 18px #073b660d;flex-wrap:wrap}
