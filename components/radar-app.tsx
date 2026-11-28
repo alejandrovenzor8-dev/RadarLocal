@@ -7,7 +7,7 @@ import type { PublicPageData } from "@/lib/server/public-page";
 import type { PublicBusiness } from "@/lib/server/public-directory";
 import GoogleBusinessMap from "@/components/google-business-map";
 import { accountDestination as destination } from "@/lib/account-destination";
-import { planComparisonRows } from "@/lib/plan-comparison";
+import { comparePlanCards, planComparisonRows } from "@/lib/plan-comparison";
 
 type Account = { user: { id: string; name: string; email: string; emailVerified: boolean } | null; roles: string[]; available: boolean };
 type Props = { path: string; data: PublicPageData };
@@ -58,8 +58,9 @@ function AuthPage({ path, account }: { path: string; account: Account | null }) 
 function ResetPassword({ token }: { token: string | null }) { const [password, setPassword] = useState(""); const [error, setError] = useState(""); const [done, setDone] = useState(false); const [busy, setBusy] = useState(false); async function reset(event: FormEvent<HTMLFormElement>) { event.preventDefault(); if (!token) return; setBusy(true); setError(""); try { const response = await fetch("/api/auth/reset-password", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ token, newPassword: password }) }); const result = await response.json() as { error?: string }; if (!response.ok) throw new Error(result.error ?? "El enlace expiró o no se pudo restablecer la contraseña"); setDone(true); } catch (cause) { setError(cause instanceof Error ? cause.message : "Error de conexión"); } finally { setBusy(false); } } return <main className="simple-page"><div className="container live-reset"><h1>Restablecer contraseña</h1>{done ? <p role="status">Tu contraseña cambió. <a href="/login">Inicia sesión</a>.</p> : token ? <form onSubmit={reset}><label>Nueva contraseña<input type="password" required minLength={12} autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} /></label>{error && <p role="alert" className="error">{error}</p>}<button className="btn primary" disabled={busy}>Guardar contraseña</button></form> : <p role="alert">El enlace de recuperación no es válido. <a href="/recuperar">Solicita uno nuevo</a>.</p>}</div></main>; }
 function MyAccount({ account, favorites, businesses }: { account: Account | null; favorites: string[]; businesses: PublicBusiness[] }) { const router = useRouter(); const [busy, setBusy] = useState(false); async function signOut() { setBusy(true); try { const response = await fetch("/api/auth/sign-out", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: "{}" }); if (!response.ok) throw new Error(); router.push("/"); } catch { setBusy(false); } } if (!account?.user) return <main className="simple-page"><div className="container">{empty("Inicia sesión para ver tu cuenta", "El acceso de demostración ya no está disponible.")}<a className="btn primary" href="/login">Iniciar sesión</a></div></main>; return <main className="simple-page"><div className="container"><span className="eyebrow">Mi cuenta</span><h1>Hola, {account.user.name}</h1><p>{account.user.email}</p>{!account.user.emailVerified && <p className="filter-note">Tu correo aún no está verificado. <a href="/verificar-correo">Reenviar enlace</a></p>}{account.roles.includes("SUPER_ADMIN") && <p><a className="btn primary" href="/super-admin">Administración</a></p>}{account.roles.includes("BUSINESS_OWNER") && <p><a className="btn primary" href="/panel-negocio">Mis negocios</a></p>}<h2>Guardados en este dispositivo</h2>{businesses.filter(item => favorites.includes(item.id)).length ? <div className="business-grid">{businesses.filter(item => favorites.includes(item.id)).map(item => <Card key={item.id} business={item} />)}</div> : <p>Los negocios guardados aparecerán aquí cuando estén en esta página del directorio.</p>}<button className="btn ghost" disabled={busy} onClick={() => void signOut()}>Cerrar sesión</button></div></main>; }
 function PlanComparison({ plans }: { plans: PublicPageData["plans"] }) {
+  const comparisons = comparePlanCards(plans);
   const rows = planComparisonRows.filter(([key]) =>
-    plans.some(({ card }) => card?.comparison?.[key] !== undefined),
+    comparisons.some(cells => cells[key] !== undefined),
   );
   if (!rows.length) return null;
 
@@ -80,8 +81,8 @@ function PlanComparison({ plans }: { plans: PublicPageData["plans"] }) {
             {rows.map(([key, label]) => (
               <tr key={key}>
                 <th scope="row">{label}</th>
-                {plans.map(({ id, card }) => {
-                  const value = card?.comparison?.[key];
+                {plans.map(({ id, card }, index) => {
+                  const value = comparisons[index][key];
                   const highlight = card?.appearance === "featured" ? "featured-column" : "";
                   const tone = value === true ? "yes" : typeof value === "string" ? "" : "off";
                   return (
