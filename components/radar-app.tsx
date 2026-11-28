@@ -86,8 +86,8 @@ function BusinessPlans({ data }: { data: PublicPageData }) {
                       {card?.tagline && <p className="plan-tagline">{card.tagline}</p>}
                       {card && (
                         <ul>
-                          {card.features.map(({ label, included }) => (
-                            <li className={included ? undefined : "off"} key={label}>
+                          {card.features.map(({ label, included }, index) => (
+                            <li className={included ? undefined : "off"} key={index}>
                               {included ? <Check aria-hidden="true" /> : <X aria-hidden="true" />}
                               <span><span className="sr-only">{included ? "Incluido. " : "No incluido. "}</span>{label}</span>
                             </li>

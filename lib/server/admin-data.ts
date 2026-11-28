@@ -1,8 +1,9 @@
-import { asc, count, desc, eq } from "drizzle-orm";
+import { asc, count, desc, eq, inArray } from "drizzle-orm";
 import type { Database } from "@/db";
 import { user } from "@/db/auth-schema";
 import { advertisements, advertisingRates, amenities, auditLog, businessDrafts, businessMemberships, businessPublications, businessRevisions, businesses, categories, changeRequests, cities, contactChannels, events, legalDocuments, mediaAssets, planBenefits, plans, platformSettings, promotions, reviewDecisions, states, subscriptions, userRoles } from "@/db/schema";
 import { adminBenefitKeys, adminPlanNames, adminSettingKeys } from "@/lib/admin-catalog";
+import { publicPlanCard, publicPlanCardKey } from "@/lib/public-plan-card";
 
 export const adminSections = ["dashboard", "users", "businesses", "reviews", "categories", "geography", "plans", "subscriptions", "content", "settings", "advertising", "legal", "audit"] as const;
 export type AdminSection = typeof adminSections[number];
@@ -31,7 +32,15 @@ export async function readAdminSection(db: Database, section: AdminSection) {
         const configured = configuredBenefits.find(benefit => benefit.planId === plan.id && benefit.key === key);
         return { planId: plan.id, key, value: configured?.value ?? null, status: configured ? plan.status : "PENDIENTE_CONFIGURACION" };
       }));
-      return { plans: visiblePlans, benefits };
+      const cardPlans = configuredPlans.filter(plan => Object.hasOwn(adminPlanNames, plan.code));
+      const savedCards = cardPlans.length ? await db.select().from(platformSettings)
+        .where(inArray(platformSettings.key, cardPlans.map(plan => publicPlanCardKey(plan.code)))) : [];
+      const planCards = cardPlans.map(plan => {
+        const saved = savedCards.find(row => row.key === publicPlanCardKey(plan.code));
+        const card = publicPlanCard.safeParse(saved?.value);
+        return { code: plan.code, name: plan.name ?? plan.code, ...card.data, status: card.success ? saved?.status : "PENDIENTE_CONFIGURACION" };
+      });
+      return { plans: visiblePlans, benefits, planCards };
     }
     case "subscriptions": return { subscriptions: await db.select().from(subscriptions).orderBy(desc(subscriptions.createdAt)).limit(200), plans: await db.select().from(plans).limit(100), businesses: await db.select({ id: businesses.id, name: businesses.name }).from(businesses).limit(200) };
     case "content": return { promotions: await db.select().from(promotions).limit(100), events: await db.select().from(events).limit(100), advertisements: await db.select().from(advertisements).limit(100) };

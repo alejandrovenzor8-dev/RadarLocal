@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { Client } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { and, eq } from "drizzle-orm";
@@ -7,6 +7,11 @@ import { applyAdminAction } from "@/lib/server/admin-actions";
 import { readAdminSection } from "@/lib/server/admin-data";
 import { hasBusinessBenefit, requireBusinessOwner, type Principal } from "@/lib/server/permissions";
 import { saveBusinessDraft } from "@/lib/server/revisions";
+import { loadPublicPage } from "@/lib/server/public-page";
+import { publicPlanCardKey } from "@/lib/public-plan-card";
+
+vi.mock("cloudflare:workers", () => ({ env: {} }));
+vi.mock("@/db", () => ({ withDb: <T>(run: (database: typeof db) => Promise<T>) => run(db) }));
 
 const url = process.env.TEST_DATABASE_URL;
 const client = new Client({ connectionString: url });
@@ -22,6 +27,34 @@ beforeAll(async () => {
   for (const principal of [admin, owner, other]) await db.insert(schema.user).values({ id: principal.userId, name: "Prueba administrativa", email: `${principal.userId}@example.test`, emailVerified: true });
 });
 afterAll(async () => { await client.end(); });
+
+test("los beneficios publicados de la tarjeta se editan en el panel y se reflejan en Para negocios", async () => {
+  const key = publicPlanCardKey("PLUS");
+  const [original] = await db.select().from(schema.platformSettings).where(eq(schema.platformSettings.key, key));
+  const { planCards } = await readAdminSection(db, "plans") as {
+    planCards: Array<import("@/lib/public-plan-card").PublicPlanCard & { code: string; status: string }>;
+  };
+  const { code, status, ...card } = planCards.find(row => row.code === "PLUS")!;
+  expect(status).toBe("PUBLICADO");
+  expect(card.features.some(feature => feature.label === "Todo lo del plan Básico")).toBe(true);
+
+  const updated = { ...card, features: [{ label: "Beneficio de prueba", included: false }] };
+  const payload = { code, status, card: updated };
+  await expect(applyAdminAction(db, owner, "plan.card.save", payload)).rejects.toMatchObject({ status: 403 });
+  try {
+    await applyAdminAction(db, admin, "plan.card.save", payload);
+    const publicCard = (await loadPublicPage("/para-negocios")).plans.find(plan => plan.name === "Plus")?.card;
+    expect(publicCard?.features).toEqual(updated.features);
+    expect((await readAdminSection(db, "plans"))).toMatchObject({
+      planCards: expect.arrayContaining([expect.objectContaining({ code, status, features: updated.features })]),
+    });
+
+    await applyAdminAction(db, admin, "plan.card.save", { ...payload, status: "PENDIENTE_CONFIGURACION" });
+    expect((await loadPublicPage("/para-negocios")).plans.find(plan => plan.name === "Plus")?.card).toBeNull();
+  } finally {
+    await db.update(schema.platformSettings).set(original).where(eq(schema.platformSettings.key, key));
+  }
+});
 
 test("panel administrativo: autorización, configuración, planes, negocios, permisos y auditoría", async () => {
   await expect(applyAdminAction(db, owner, "setting.save", { key: "commercial_name", value: "RadarLocal", status: "PUBLICADO" })).rejects.toMatchObject({ status: 403 });

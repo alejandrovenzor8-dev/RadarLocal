@@ -6,6 +6,7 @@ import { advertisements, advertisingRates, amenities, auditLog, businessMembersh
 import { AppError } from "./errors";
 import { hasBusinessBenefit, requireSuperAdmin, type Principal } from "./permissions";
 import { adminBenefitKeys, adminSettingKeys } from "@/lib/admin-catalog";
+import { publicPlanCard, publicPlanCardKey } from "@/lib/public-plan-card";
 
 const id = z.uuid();
 const label = z.string().trim().min(2).max(160);
@@ -146,6 +147,26 @@ export async function applyAdminAction(db: Database, principal: Principal, actio
         if (!row) throw new AppError("Plan no encontrado", 404);
         await audit(tx, principal, "PLAN_SAVED", "plan", row.id, { status: row.status });
         return row;
+      });
+    }
+    case "plan.card.save": {
+      const data = parse(z.object({
+        code: z.enum(["GRATUITO", "BASICO", "PLUS"]),
+        status,
+        card: publicPlanCard,
+      }), input);
+      if (data.status === "PUBLICADO" && !data.card.features.length) {
+        throw new AppError("Agrega al menos un beneficio antes de publicar la tarjeta", 409);
+      }
+      const key = publicPlanCardKey(data.code);
+      return db.transaction(async tx => {
+        const [plan] = await tx.select({ id: plans.id }).from(plans).where(eq(plans.code, data.code)).limit(1);
+        if (!plan) throw new AppError("Plan no encontrado", 404);
+        const values = { value: data.card, status: data.status, updatedBy: principal.userId, updatedAt: new Date() };
+        await tx.insert(platformSettings).values({ key, ...values })
+          .onConflictDoUpdate({ target: platformSettings.key, set: values });
+        await audit(tx, principal, "PLAN_CARD_SAVED", "plan", plan.id, { code: data.code, status: data.status });
+        return { ok: true };
       });
     }
     case "benefit.save": {

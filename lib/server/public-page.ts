@@ -2,7 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { ZodError } from "zod";
 import { env } from "cloudflare:workers";
 import { withDb } from "@/db";
-import { publicPlanCard, type PublicPlanCard } from "@/lib/public-plan-card";
+import { publicPlanCard, publicPlanCardKey, type PublicPlanCard } from "@/lib/public-plan-card";
 import { legalDocuments, plans, platformSettings } from "@/db/schema";
 import { getPublicBusiness, listPublicBusinesses, listPublicContent, listPublicTaxonomy, type DirectoryResult } from "./public-directory";
 import { logServerError } from "./safe-log";
@@ -49,7 +49,7 @@ export async function loadPublicPage(path: string, params: Record<string, string
       const visibleDetail = env.BUCKET || !detail ? detail : { ...detail, imageUrl: null, images: [] };
       const publicPlans = planRows.flatMap(({ id, code, name, priceMinor, currency }) => {
         if (!name || priceMinor === null || !currency) return [];
-        const setting = settingRows.find(row => row.key === `public_plan_card_${code}`);
+        const setting = settingRows.find(row => row.key === publicPlanCardKey(code));
         const card = publicPlanCard.safeParse(setting?.value);
         return [{ id, name, priceMinor, currency, card: card.success ? card.data : null }];
       }).sort((a, b) => (a.card?.position ?? Infinity) - (b.card?.position ?? Infinity) || a.name.localeCompare(b.name, "es-MX"));

@@ -4,10 +4,11 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Activity, BadgeCheck, Building2, CalendarDays, ChevronRight, FileText, Globe2, LayoutDashboard, LogOut, Megaphone, Menu, Settings2, Tags, Users, Wallet, X } from "lucide-react";
 import { adminBenefitKeys, adminSettingKeys } from "@/lib/admin-catalog";
+import type { PublicPlanCard } from "@/lib/public-plan-card";
 
 type Row = Record<string, unknown>;
 type Data = Record<string, unknown>;
-type Field = { key: string; label: string; kind?: "text" | "textarea" | "number" | "select" | "checkbox" | "datetime"; required?: boolean; options?: string[] | { value: string; label: string }[]; nullable?: boolean };
+type Field = { key: string; label: string; kind?: "text" | "textarea" | "number" | "select" | "checkbox" | "datetime" | "plan-features"; required?: boolean; options?: string[] | { value: string; label: string }[]; nullable?: boolean };
 type Resource = { title: string; dataKey: string; action: string; fields: Field[]; display: string[]; create?: boolean };
 type Section = "dashboard" | "users" | "businesses" | "reviews" | "categories" | "geography" | "plans" | "subscriptions" | "content" | "settings" | "advertising" | "legal" | "audit";
 
@@ -53,6 +54,16 @@ function resources(section: Section, data: Data): Resource[] {
     ];
     case "plans": return [
       { title: "Planes", dataKey: "plans", action: "plan.save", create: true, display: ["code", "name", "priceMinor", "status"], fields: [field("code", "Plan", { kind: "select", options: ["GRATUITO", "BASICO", "PLUS"], required: true }), fName, fPrice, fCurrency, fStatus] },
+      { title: "Tarjetas de Para negocios", dataKey: "planCards", action: "plan.card.save", display: ["code", "name", "status"], fields: [
+        field("features", "Beneficios de la tarjeta", { kind: "plan-features" }),
+        field("tagline", "Descripción breve"),
+        field("actionLabel", "Texto del botón"),
+        field("badge", "Etiqueta"),
+        field("position", "Orden", { kind: "number", required: true }),
+        field("appearance", "Estilo", { kind: "select", options: [{ value: "free", label: "Gratuito" }, { value: "basic", label: "Básico" }, { value: "featured", label: "Destacado" }] }),
+        field("recommended", "Mostrar como recomendado", { kind: "checkbox" }),
+        fStatus,
+      ] },
       { title: "Beneficios", dataKey: "benefits", action: "benefit.save", create: true, display: ["planId", "key", "value", "status"], fields: [field("planId", "Plan", { kind: "select", options: optionsFrom(data, "plans"), required: true }), field("key", "Beneficio", { kind: "select", options: [...adminBenefitKeys], required: true }), field("value", "Valor (sí/no o cantidad)", { required: true })] },
     ];
     case "subscriptions": return [{ title: "Suscripciones", dataKey: "subscriptions", action: "subscription.save", create: true, display: ["businessId", "planId", "status", "endsAt"], fields: [field("businessId", "Negocio", { kind: "select", options: optionsFrom(data, "businesses"), required: true }), field("planId", "Plan", { kind: "select", options: optionsFrom(data, "plans"), required: true }), field("status", "Estado", { kind: "select", options: ["PENDIENTE", "ACTIVA", "SUSPENDIDA", "CANCELADA", "VENCIDA"] }), field("startsAt", "Desde", { kind: "datetime", nullable: true }), field("endsAt", "Hasta", { kind: "datetime", nullable: true })] }];
@@ -92,6 +103,10 @@ function prepare(resource: Resource, draft: Row, selected: Row | null): Row {
     result[f.key] = value;
   }
   if (resource.action === "benefit.save") result.value = draft.value === "" || draft.value === undefined ? null : draft.key === "max_photos" ? Number(draft.value) : draft.value === true || draft.value === "true";
+  if (resource.action === "plan.card.save") {
+    const { status, ...card } = result;
+    return { code: selected?.code, status, card };
+  }
   if (resource.action === "content.save") {
     result.kind = resource.dataKey === "promotions" ? "promotion" : resource.dataKey === "events" ? "event" : "advertisement";
   }
@@ -104,7 +119,7 @@ function initial(resource: Resource, selected: Row | null): Row {
     const raw = f.key === "suspended" ? !!selected?.suspendedAt : selected?.[f.key] ?? (f.key === "title" || f.key === "description" ? (selected?.content as Row | undefined)?.[f.key] : undefined);
     const firstOption = f.kind === "select" && !f.nullable ? typeof f.options?.[0] === "string" ? f.options[0] : f.options?.[0]?.value : "";
     const defaultValue = f.key === "status" ? resource.action === "content.save" ? "BORRADOR" : resource.action === "subscription.save" || resource.action === "business.owner" ? "PENDIENTE" : PENDING : firstOption ?? "";
-    result[f.key] = f.key === "value" && resource.action === "setting.save" ? textValue(raw) : f.key === "priceMinor" && typeof raw === "number" ? raw / 100 : f.kind === "datetime" && raw ? new Date(str(raw)).toISOString().slice(0, 16) : raw ?? defaultValue;
+    result[f.key] = f.key === "value" && resource.action === "setting.save" ? textValue(raw) : f.key === "priceMinor" && typeof raw === "number" ? raw / 100 : f.kind === "datetime" && raw ? new Date(str(raw)).toISOString().slice(0, 16) : raw ?? (f.kind === "plan-features" ? [] : defaultValue);
   }
   return result;
 }
@@ -147,7 +162,7 @@ export default function AdminPanel() {
   }
   function chooseSection(next: Section) { setSection(next); setResourceIndex(0); setSelected(null); setDraft({}); setNotice(""); setMobile(false); }
   function selectRow(row: Row | null) { setSelected(row); if (resource) setDraft(initial(resource, row)); }
-  async function save(event: FormEvent<HTMLFormElement>) { event.preventDefault(); if (!resource) return; await send(resource.action === "business.update" && !selected ? "business.create" : resource.action, prepare(resource, draft, selected)); }
+  async function save(event: FormEvent<HTMLFormElement>) { event.preventDefault(); if (!resource || (resource.action === "plan.card.save" && !selected)) return; await send(resource.action === "business.update" && !selected ? "business.create" : resource.action, prepare(resource, draft, selected)); }
   async function signOut() { await fetch("/api/auth/sign-out", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: "{}" }); window.location.reload(); }
   return <div className="min-h-screen bg-[#f4f7fa] text-slate-800 md:flex">
     <aside className={`${mobile ? "block" : "hidden"} fixed inset-0 z-30 bg-white p-5 shadow-xl md:sticky md:top-0 md:block md:h-screen md:w-64 md:shrink-0 md:border-r md:border-slate-200 md:shadow-none`}>
@@ -168,10 +183,10 @@ export default function AdminPanel() {
         {section === "reviews" && <ReviewsSection data={data} reload={() => load(section, resourceIndex)} />}
         {!!available.length && <><div className="mb-4 flex flex-wrap gap-2">{available.map((item, index) => <button key={item.title} onClick={() => { setResourceIndex(index); setSelected(null); setDraft(initial(item, null)); }} className={`rounded-full px-4 py-2 text-sm font-semibold ${resourceIndex === index ? "bg-[#073b66] text-white" : "bg-white text-slate-600"}`}>{item.title}</button>)}</div>
           {resource && <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_360px]"><section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5"><div className="mb-4 flex items-center justify-between"><h2 className="text-lg font-bold text-[#073b66]">{resource.title}</h2>{resource.create && <button onClick={() => selectRow(null)} className="rounded-lg bg-teal-600 px-3 py-2 text-sm font-semibold text-white">+ Nuevo</button>}</div><div className="overflow-x-auto"><table className="w-full min-w-[550px] text-left text-sm"><thead><tr className="border-b text-xs uppercase text-slate-400">{resource.display.map(column => <th key={column} className="px-2 py-3">{labels[column] ?? column}</th>)}<th className="px-2 py-3">Acción</th></tr></thead><tbody>{rows(data, resource.dataKey).map((row, index) => <tr key={str(row.id ?? row.key ?? index)} className="border-b border-slate-100">{resource.display.map(column => <td key={column} className="max-w-56 truncate px-2 py-3" title={textValue(row[column])}>{display(row[column])}</td>)}<td><button onClick={() => selectRow(row)} className="flex items-center gap-1 font-semibold text-teal-700">{resource.action === "legal.save" ? "Nueva versión" : "Editar"}<ChevronRight size={15} /></button></td></tr>)}</tbody></table>{!rows(data, resource.dataKey).length && <p className="py-8 text-center text-sm text-slate-500">Sin registros. Los valores pendientes se configuran aquí.</p>}</div></section>
-          <section className="rounded-2xl border border-slate-200 bg-white p-5"><h2 className="text-lg font-bold text-[#073b66]">{selected ? resource.action === "legal.save" ? "Crear versión" : "Editar registro" : "Nuevo registro"}</h2><p className="mt-1 text-xs text-slate-500">Los cambios quedan auditados. Publica solo datos verificados.</p><form onSubmit={save} className="mt-5 space-y-4">{resource.fields.filter(f => !(resource.action === "business.update" && !selected && ["status", "verification"].includes(f.key))).map(f => {
+          <section className="rounded-2xl border border-slate-200 bg-white p-5"><h2 className="text-lg font-bold text-[#073b66]">{resource.action === "plan.card.save" ? selected ? `Tarjeta de ${str(selected.name)}` : "Selecciona una tarjeta" : selected ? resource.action === "legal.save" ? "Crear versión" : "Editar registro" : "Nuevo registro"}</h2><p className="mt-1 text-xs text-slate-500">{resource.action === "plan.card.save" ? "Edita lo que se ve en Para negocios. Los permisos de cada plan se gestionan en Beneficios." : "Los cambios quedan auditados. Publica solo datos verificados."}</p>{(resource.action !== "plan.card.save" || selected) && <form onSubmit={save} className="mt-5 space-y-4">{resource.fields.filter(f => !(resource.action === "business.update" && !selected && ["status", "verification"].includes(f.key))).map(f => {
             const actualField = resource.action === "benefit.save" && f.key === "value" ? { ...f, kind: draft.key === "max_photos" ? "number" as const : "select" as const, options: draft.key === "max_photos" ? undefined : ["", "true", "false"] } : f;
             return <FieldInput key={f.key} field={actualField} value={draft[f.key]} onChange={value => setDraft(old => ({ ...old, [f.key]: value }))} />;
-          })}<button disabled={busy} className="w-full rounded-xl bg-[#073b66] px-4 py-3 font-semibold text-white disabled:opacity-50">{busy ? "Guardando…" : "Guardar"}</button></form></section></div>}
+          })}<button disabled={busy} className="w-full rounded-xl bg-[#073b66] px-4 py-3 font-semibold text-white disabled:opacity-50">{busy ? "Guardando…" : "Guardar"}</button></form>}</section></div>}
         </>}
         {section === "businesses" && <BusinessDrafts data={data} reload={() => load(section, resourceIndex)} />}
       </>}
@@ -182,6 +197,23 @@ export default function AdminPanel() {
 
 function FieldInput({ field: f, value, onChange }: { field: Field; value: unknown; onChange: (value: unknown) => void }) {
   const classes = "mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-teal-600";
+  if (f.kind === "plan-features") {
+    const features = Array.isArray(value) ? value as PublicPlanCard["features"] : [];
+    function update(index: number, change: Partial<PublicPlanCard["features"][number]>) {
+      onChange(features.map((feature, item) => item === index ? { ...feature, ...change } : feature));
+    }
+    return <fieldset className="space-y-3 text-sm">
+      <legend className="font-semibold text-slate-700">{f.label}</legend>
+      {features.map((feature, index) => <div className="rounded-xl border border-slate-200 p-3" key={index}>
+        <input aria-label={`Texto del beneficio ${index + 1}`} value={feature.label} required maxLength={240} onChange={e => update(index, { label: e.target.value })} className={classes} />
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <label className="flex items-center gap-2"><input type="checkbox" checked={feature.included} onChange={e => update(index, { included: e.target.checked })} /> Incluido</label>
+          <button type="button" className="font-semibold text-red-700" aria-label={`Quitar beneficio ${index + 1}`} onClick={() => onChange(features.filter((_, item) => item !== index))}>Quitar</button>
+        </div>
+      </div>)}
+      <button type="button" className="font-semibold text-teal-700 disabled:opacity-50" disabled={features.length >= 24} onClick={() => onChange([...features, { label: "", included: true }])}>+ Agregar beneficio</button>
+    </fieldset>;
+  }
   const options = (f.options ?? []).map(item => typeof item === "string" ? { value: item, label: item ? labels[item] ?? item : "Sin seleccionar" } : item);
   return <label className="block text-sm font-semibold text-slate-700">{f.label}{f.kind === "select" ? <select required={f.required} value={str(value)} onChange={e => onChange(e.target.value)} className={classes}>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : f.kind === "textarea" ? <textarea required={f.required} value={str(value)} onChange={e => onChange(e.target.value)} rows={f.key === "body" ? 10 : 4} className={classes} /> : f.kind === "checkbox" ? <input type="checkbox" checked={value === true} onChange={e => onChange(e.target.checked)} className="ml-3" /> : <input type={f.kind === "number" ? "number" : f.kind === "datetime" ? "datetime-local" : "text"} min={f.kind === "number" ? 0 : undefined} required={f.required} value={str(value)} onChange={e => onChange(e.target.value)} className={classes} />}</label>;
 }
