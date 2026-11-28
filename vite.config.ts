@@ -14,7 +14,16 @@ const hyperdriveId = isStaging ? process.env.RADAR_STAGING_HYPERDRIVE_ID : proce
 const bucketName = isStaging ? process.env.RADAR_STAGING_R2_BUCKET_NAME : process.env.RADAR_R2_BUCKET_NAME;
 
 const localBindingConfig = {
-  ...(isStaging ? { name: "radarlocal-staging", vars: { RADAR_ENVIRONMENT: "staging" } } : {}),
+  ...(isStaging ? {
+    name: "radarlocal-staging",
+    workers_dev: true,
+    preview_urls: false,
+    vars: {
+      RADAR_ENVIRONMENT: "staging",
+      BETTER_AUTH_URL: "https://radarlocal-staging.radarlocal-cuu.workers.dev",
+      EMAIL_FROM: "cuentas@radarlocal.com.mx",
+    },
+  } : {}),
   main: "vinext/server/fetch-handler",
   compatibility_date: "2026-05-22",
   compatibility_flags: ["nodejs_compat"],
