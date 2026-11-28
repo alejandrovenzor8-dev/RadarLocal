@@ -56,5 +56,56 @@ function MapPage({ data }: { data: PublicPageData }) { const located = data.dire
 function AuthPage({ path, account }: { path: string; account: Account | null }) { const router = useRouter(); const [name, setName] = useState(""); const [email, setEmail] = useState(""); const [password, setPassword] = useState(""); const [busy, setBusy] = useState(false); const [message, setMessage] = useState(""); const [error, setError] = useState(""); const register = path === "/registro", recover = path === "/recuperar", verify = path === "/verificar-correo"; async function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setBusy(true); setMessage(""); setError(""); const endpoint = register ? "sign-up/email" : recover ? "request-password-reset" : verify ? "send-verification-email" : "sign-in/email"; const body = register ? { name, email, password } : recover ? { email, redirectTo: `${location.origin}/restablecer` } : verify ? { email, callbackURL: `${location.origin}/login` } : { email, password }; try { const response = await fetch(`/api/auth/${endpoint}`, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); const result = await response.json() as { error?: string; message?: string }; if (!response.ok) throw new Error(result.error ?? result.message ?? "No se pudo completar la solicitud"); if (register || recover || verify) setMessage("Solicitud recibida. Revisa tu correo para continuar."); else { const session = await fetch("/api/account", { credentials: "same-origin", cache: "no-store" }).then(r => r.json() as Promise<Account>); router.push(destination(session.roles)); } } catch (cause) { setError(cause instanceof Error ? cause.message : "Error de conexión"); } finally { setBusy(false); } } if (account?.user && !recover && !verify) return <main className="simple-page"><div className="container">{empty("Ya iniciaste sesión", "Puedes continuar en tu cuenta.")}<a className="btn primary" href={destination(account.roles)}>Ir a mi cuenta</a></div></main>; return <main className="auth-page"><aside className="auth-aside"><div><span className="eyebrow light">Cuenta RadarLocal</span><h1>{register ? "Crea tu cuenta" : recover ? "Recupera tu acceso" : verify ? "Verifica tu correo" : "Bienvenido de nuevo"}</h1><p>Tu cuenta de RadarLocal es independiente de otros servicios. El registro público crea una cuenta de visitante.</p></div></aside><section className="auth-card"><h2>{register ? "Registrarse" : recover ? "Recuperar contraseña" : verify ? "Reenviar verificación" : "Iniciar sesión"}</h2>{account && !account.available ? <p role="alert" className="error">La autenticación no está configurada en este entorno.</p> : <form onSubmit={submit}>{register && <label>Nombre<input value={name} onChange={e => setName(e.target.value)} required minLength={2} maxLength={100} autoComplete="name" /></label>}<label>Correo<input type="email" value={email} onChange={e => setEmail(e.target.value)} required autoComplete="email" /></label>{!recover && !verify && <label>Contraseña<input type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={register ? 12 : undefined} autoComplete={register ? "new-password" : "current-password"} /></label>}{error && <p role="alert" className="error">{error}</p>}{message && <p role="status" className="live-success">{message}</p>}<button className="btn primary" disabled={busy}>{busy ? "Procesando…" : register ? "Crear cuenta" : recover || verify ? "Enviar correo" : "Entrar"}</button></form>}<div className="live-auth-links"><a href="/login">Entrar</a><a href="/registro">Crear cuenta</a><a href="/recuperar">Olvidé mi contraseña</a><a href="/verificar-correo">Reenviar verificación</a></div></section></main>; }
 function ResetPassword({ token }: { token: string | null }) { const [password, setPassword] = useState(""); const [error, setError] = useState(""); const [done, setDone] = useState(false); const [busy, setBusy] = useState(false); async function reset(event: FormEvent<HTMLFormElement>) { event.preventDefault(); if (!token) return; setBusy(true); setError(""); try { const response = await fetch("/api/auth/reset-password", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ token, newPassword: password }) }); const result = await response.json() as { error?: string }; if (!response.ok) throw new Error(result.error ?? "El enlace expiró o no se pudo restablecer la contraseña"); setDone(true); } catch (cause) { setError(cause instanceof Error ? cause.message : "Error de conexión"); } finally { setBusy(false); } } return <main className="simple-page"><div className="container live-reset"><h1>Restablecer contraseña</h1>{done ? <p role="status">Tu contraseña cambió. <a href="/login">Inicia sesión</a>.</p> : token ? <form onSubmit={reset}><label>Nueva contraseña<input type="password" required minLength={12} autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} /></label>{error && <p role="alert" className="error">{error}</p>}<button className="btn primary" disabled={busy}>Guardar contraseña</button></form> : <p role="alert">El enlace de recuperación no es válido. <a href="/recuperar">Solicita uno nuevo</a>.</p>}</div></main>; }
 function MyAccount({ account, favorites, businesses }: { account: Account | null; favorites: string[]; businesses: PublicBusiness[] }) { const router = useRouter(); const [busy, setBusy] = useState(false); async function signOut() { setBusy(true); try { const response = await fetch("/api/auth/sign-out", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: "{}" }); if (!response.ok) throw new Error(); router.push("/"); } catch { setBusy(false); } } if (!account?.user) return <main className="simple-page"><div className="container">{empty("Inicia sesión para ver tu cuenta", "El acceso de demostración ya no está disponible.")}<a className="btn primary" href="/login">Iniciar sesión</a></div></main>; return <main className="simple-page"><div className="container"><span className="eyebrow">Mi cuenta</span><h1>Hola, {account.user.name}</h1><p>{account.user.email}</p>{!account.user.emailVerified && <p className="filter-note">Tu correo aún no está verificado. <a href="/verificar-correo">Reenviar enlace</a></p>}{account.roles.includes("SUPER_ADMIN") && <p><a className="btn primary" href="/super-admin">Administración</a></p>}{account.roles.includes("BUSINESS_OWNER") && <p><a className="btn primary" href="/panel-negocio">Mis negocios</a></p>}<h2>Guardados en este dispositivo</h2>{businesses.filter(item => favorites.includes(item.id)).length ? <div className="business-grid">{businesses.filter(item => favorites.includes(item.id)).map(item => <Card key={item.id} business={item} />)}</div> : <p>Los negocios guardados aparecerán aquí cuando estén en esta página del directorio.</p>}<button className="btn ghost" disabled={busy} onClick={() => void signOut()}>Cerrar sesión</button></div></main>; }
-function BusinessPlans({ data }: { data: PublicPageData }) { return <main className="simple-page"><div className="container"><span className="eyebrow">Para negocios</span><h1>Tu negocio en RadarLocal</h1><p className="lead">Administra tu ficha y solicita la publicación de cambios desde tu panel.</p><a className="btn primary" href="/panel-negocio">Ir al panel de propietario <ArrowRight /></a><h2>Planes</h2>{data.plans.length ? <div className="plans">{data.plans.map(plan => <article className="plan" key={plan.id}><h3>{plan.name}</h3><p>{new Intl.NumberFormat("es-MX", { style: "currency", currency: plan.currency }).format(plan.priceMinor / 100)}</p><small>Las suscripciones se administran desde RadarLocal.</small></article>)}</div> : empty("Planes pendientes de configuración", "Los precios y beneficios aparecerán después de su publicación.")}</div></main>; }
+function BusinessPlans({ data }: { data: PublicPageData }) {
+  return (
+    <main className="simple-page pricing-page">
+      <div className="container">
+        <span className="eyebrow">Para negocios</span>
+        <h1>Tu negocio en RadarLocal</h1>
+        <p className="lead">Administra tu ficha y solicita la publicación de cambios desde tu panel.</p>
+        <a className="btn primary" href="/panel-negocio">Ir al panel de propietario <ArrowRight /></a>
+        <section aria-labelledby="business-plans">
+          <h2 id="business-plans">Planes</h2>
+          {data.plans.length > 0 ? (
+            <div className="plans-page">
+              <div className="plans">
+                {data.plans.map(({ id, name, priceMinor, currency, card }) => {
+                  const featured = card?.appearance === "featured";
+                  const price = new Intl.NumberFormat("es-MX", {
+                    style: "currency",
+                    currency,
+                    minimumFractionDigits: 0,
+                    maximumFractionDigits: 2,
+                  }).format(priceMinor / 100);
+
+                  return (
+                    <article className={`plan${card?.appearance === "free" ? " plan-free" : ""}${featured ? " featured" : ""}`} key={id}>
+                      <span>{name}{card?.badge && ` · ${card.badge}`}</span>
+                      {card?.recommended && <em className="plan-flag">Recomendado</em>}
+                      <p className="plan-price">{price} <small>{currency} / mes</small></p>
+                      {card?.tagline && <p className="plan-tagline">{card.tagline}</p>}
+                      {card && (
+                        <ul>
+                          {card.features.map(({ label, included }) => (
+                            <li className={included ? undefined : "off"} key={label}>
+                              {included ? <Check aria-hidden="true" /> : <X aria-hidden="true" />}
+                              <span><span className="sr-only">{included ? "Incluido. " : "No incluido. "}</span>{label}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      <a className={`btn ${featured ? "white" : "primary"}`} href="/panel-negocio">
+                        {card?.actionLabel || `Empezar con ${name}`} <ArrowRight aria-hidden="true" />
+                      </a>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          ) : empty("Planes pendientes de configuración", "Los precios y beneficios aparecerán después de su publicación.")}
+        </section>
+      </div>
+    </main>
+  );
+}
 function Footer({ brand }: { brand: PublicPageData["brand"] }) { return <footer className="footer"><div className="container footer-grid"><div><a className="brand" href="/"><span><b>Radar</b><strong>Local</strong></span></a><p>{brand?.description ?? "Descubre negocios publicados en RadarLocal."}</p></div><div><b>Explora</b><a href="/explorar">Negocios</a><a href="/promociones">Promociones</a><a href="/eventos">Eventos</a><a href="/mapa">Mapa</a></div><div><b>Tu cuenta</b><a href="/login">Iniciar sesión</a><a href="/panel-negocio">Panel de negocio</a><a href="/para-negocios">Para negocios</a></div><div><b>Legal</b><a href="/privacidad">Privacidad</a><a href="/terminos">Términos</a></div></div></footer>; }

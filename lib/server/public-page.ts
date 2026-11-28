@@ -2,6 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { ZodError } from "zod";
 import { env } from "cloudflare:workers";
 import { withDb } from "@/db";
+import { publicPlanCard, type PublicPlanCard } from "@/lib/public-plan-card";
 import { legalDocuments, plans, platformSettings } from "@/db/schema";
 import { getPublicBusiness, listPublicBusinesses, listPublicContent, listPublicTaxonomy, type DirectoryResult } from "./public-directory";
 import { logServerError } from "./safe-log";
@@ -11,7 +12,7 @@ export type PublicPageData = {
   taxonomy: Awaited<ReturnType<typeof listPublicTaxonomy>>;
   content: Awaited<ReturnType<typeof listPublicContent>>;
   detail: Awaited<ReturnType<typeof getPublicBusiness>>;
-  plans: { id: string; name: string; priceMinor: number; currency: string }[];
+  plans: { id: string; name: string; priceMinor: number; currency: string; card: PublicPlanCard | null }[];
   legal: { kind: string; body: string }[];
   brand: { name: string; description: string } | null;
   unavailable: boolean; invalidFilter: boolean; query: string;
@@ -39,14 +40,20 @@ export async function loadPublicPage(path: string, params: Record<string, string
       const taxonomy = path === "/" || path === "/explorar" || path.startsWith("/categorias/") ? await listPublicTaxonomy(db) : empty.taxonomy;
       const content = path === "/" || path === "/promociones" || path === "/eventos" ? await listPublicContent(db) : empty.content;
       const detail = path.startsWith("/negocio/") ? await getPublicBusiness(db, decodeURIComponent(path.slice(9))) : null;
-      const planRows = path === "/para-negocios" ? await db.select({ id: plans.id, name: plans.name, priceMinor: plans.priceMinor, currency: plans.currency }).from(plans).where(eq(plans.status, "PUBLICADO")) : [];
+      const planRows = path === "/para-negocios" ? await db.select({ id: plans.id, code: plans.code, name: plans.name, priceMinor: plans.priceMinor, currency: plans.currency }).from(plans).where(eq(plans.status, "PUBLICADO")) : [];
       const legalRows = path === "/terminos" || path === "/privacidad" ? await db.select({ kind: legalDocuments.kind, body: legalDocuments.body }).from(legalDocuments).where(and(eq(legalDocuments.status, "PUBLICADO"), eq(legalDocuments.kind, path === "/terminos" ? "TERMINOS" : "PRIVACIDAD"))).orderBy(desc(legalDocuments.version)).limit(1) : [];
       const settingRows = await db.select({ key: platformSettings.key, value: platformSettings.value }).from(platformSettings).where(eq(platformSettings.status, "PUBLICADO"));
       const textSetting = (key: string) => { const value = settingRows.find(row => row.key === key)?.value?.text; return typeof value === "string" ? value : null; };
       const brand = textSetting("commercial_name") && textSetting("description") ? { name: textSetting("commercial_name")!, description: textSetting("description")! } : null;
       const visibleDirectory = env.BUCKET ? directory : { ...directory, items: directory.items.map(item => ({ ...item, imageUrl: null })) };
       const visibleDetail = env.BUCKET || !detail ? detail : { ...detail, imageUrl: null, images: [] };
-      return { directory: visibleDirectory, taxonomy, content, detail: visibleDetail, plans: planRows.filter((row): row is { id: string; name: string; priceMinor: number; currency: string } => !!row.name && row.priceMinor !== null && !!row.currency),
+      const publicPlans = planRows.flatMap(({ id, code, name, priceMinor, currency }) => {
+        if (!name || priceMinor === null || !currency) return [];
+        const setting = settingRows.find(row => row.key === `public_plan_card_${code}`);
+        const card = publicPlanCard.safeParse(setting?.value);
+        return [{ id, name, priceMinor, currency, card: card.success ? card.data : null }];
+      }).sort((a, b) => (a.card?.position ?? Infinity) - (b.card?.position ?? Infinity) || a.name.localeCompare(b.name, "es-MX"));
+      return { directory: visibleDirectory, taxonomy, content, detail: visibleDetail, plans: publicPlans,
         legal: legalRows.filter((row): row is { kind: string; body: string } => !!row.body), brand, unavailable: false, invalidFilter: false, query };
     });
   } catch (error) {

@@ -43,6 +43,13 @@
       "when": 1794180114130,
       "tag": "0005_cuddly_lionheart",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794180114131,
+      "tag": "0006_public_plan_cards",
+      "breakpoints": true
     }
   ]
 }

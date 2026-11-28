@@ -734,6 +734,11 @@ body {
 .pricing-head .eyebrow svg{width:16px;height:16px}
 .pricing-page .plans-page{max-width:none}
 .pricing-page .plan .btn,.ad-plan .btn{margin-top:0}
+.pricing-page .plan .plan-price{margin:12px 0 4px;font-size:40px;line-height:1.25}
+.pricing-page .plan-price small{font-size:13px}
+.pricing-page .plan .btn{margin-top:auto}
+.pricing-page .plan>span:first-child{padding-right:0}
+.pricing-page .plan:has(.plan-flag)>span:first-child{padding-right:112px}
 .event-plan-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:20px;align-items:stretch}
 .plan.event-plan{display:flex;flex-direction:column;position:relative;background:var(--ev);color:#fff;border-color:var(--ev)}
 .plan.event-plan>span:first-child{font-size:12px;font-weight:850;text-transform:uppercase;letter-spacing:.08em;color:#f0dcf7}
